@@ -251,36 +251,28 @@ function placeNames(d) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const titleCase = (t) => (t && t === t.toLowerCase() ? t.replace(/(^|[\s\-'(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : t);
 
-// OpenStreetMap Nominatim: max 1 request/second; we only call it for places never seen before.
-async function nominatim(q, extra = '') {
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1${extra}&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en' } });
-  return (await r.json())[0] || null;
+// Place search: Photon (komoot), free OpenStreetMap geocoder. Only called for places never seen before;
+// results are stored in the trip.
+async function photon(q, stationOnly) {
+  const r = await fetch(`https://photon.komoot.io/api/?limit=1&lang=en${stationOnly ? '&osm_tag=railway:station' : ''}&q=${encodeURIComponent(q)}`);
+  if (!r.ok) throw new Error('lookup failed');
+  const f = (await r.json()).features?.[0];
+  return f ? { ll: [f.geometry.coordinates[1], f.geometry.coordinates[0]], name: f.properties.name || '', city: f.properties.city || f.properties.town || f.properties.village || '' } : null;
 }
 
-// Returns { ll: [lat, lon], city, station } for a typed place name.
-// Tries to land on a railway station ("railway station X" is Nominatim's phrase for stations), then falls back to the place itself.
-const isStation = (x) => x && x.category === 'railway' && ['station', 'halt'].includes(x.type);
-async function geocode(name) {
+// Returns { ll: [lat, lon], city, station }. Journey ends snap to a railway station; a bare city uses its main station.
+async function geocode(name, preferStation = true) {
   const main = MAIN_STATIONS[placeKey(name)];
-  if (main && main[3]) return { ll: [main[3], main[4]], city: main[0], station: main[1] }; // no lookup needed
-  const tries = main ? [`railway station ${main[2]}`, main[2], `railway station ${name}`] : [`railway station ${name}`, name];
-  let hit = null, first = null;
-  for (let i = 0; i < tries.length && !hit; i++) {
-    if (i) await sleep(1100);
-    const x = await nominatim(tries[i]);
-    if (isStation(x)) hit = x; else first = first || x;
-  }
-  hit = hit || first;
+  if (main) return { ll: [main[3], main[4]], city: main[0], station: main[1] };
+  let hit = preferStation ? await photon(name, true) : null;
+  const isStn = !!hit;
+  if (!hit) hit = await photon(name, false);
   if (!hit) return null;
-  const a = hit.address || {};
-  let city = main ? main[0] : a.city || a.town || a.village || a.municipality || titleCase(name);
-  let station = main ? main[1] : isStation(hit) ? hit.name || '' : '';
-  // typed e.g. "london st pancras": station "London St Pancras International" -> city "London"
-  const w = titleCase(name).split(/\s+/)[0];
-  if (!main && station.toLowerCase().startsWith(w.toLowerCase() + ' ')) city = w;
-  if (station.toLowerCase().startsWith(city.toLowerCase())) station = station.slice(city.length).trim();
+  let city = hit.city || (isStn ? '' : hit.name) || titleCase(name);
+  let station = isStn ? hit.name : '';
+  if (station.toLowerCase().startsWith(city.toLowerCase())) station = station.slice(city.length).replace(/^[\s,-]+/, '');
   if (station.toLowerCase() === city.toLowerCase()) station = '';
-  return { ll: [+hit.lat, +hit.lon], city, station };
+  return { ll: hit.ll, city, station };
 }
 const placeLL = (p) => (Array.isArray(p) ? p : p && p.ll) || null;
 
@@ -303,8 +295,9 @@ async function fillCoords(status) {
   const missing = placeNames(d).filter((n) => { const p = d.places[placeKey(n)]; return p === undefined || Array.isArray(p); });
   for (let i = 0; i < missing.length; i++) {
     status.textContent = `Finding places on the map (${i + 1}/${missing.length})…`;
-    if (i) await sleep(1100);
-    try { d.places[placeKey(missing[i])] = await geocode(missing[i]); changed = true; } catch { /* try again next time */ }
+    if (i) await sleep(300);
+    const isLegEnd = d.legs.some((l) => [placeKey(l.from), placeKey(l.to)].includes(placeKey(missing[i])));
+    try { d.places[placeKey(missing[i])] = await geocode(missing[i], isLegEnd); changed = true; } catch { /* try again next time */ }
   }
   const trains = d.legs.filter((l) => l.mode === 'train' && placeLL(d.places[placeKey(l.from)]) && placeLL(d.places[placeKey(l.to)]) && !(routeKey(l) in d.routes));
   for (let i = 0; i < trains.length; i++) {
