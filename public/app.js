@@ -258,16 +258,26 @@ async function nominatim(q, extra = '') {
 }
 
 // Returns { ll: [lat, lon], city, station } for a typed place name.
+// Tries to land on a railway station ("railway station X" is Nominatim's phrase for stations), then falls back to the place itself.
+const isStation = (x) => x && x.category === 'railway' && ['station', 'halt'].includes(x.type);
 async function geocode(name) {
   const main = MAIN_STATIONS[placeKey(name)];
-  let hit = null, station = '';
-  if (main) { hit = await nominatim(main[2]); if (hit) return { ll: [+hit.lat, +hit.lon], city: main[0], station: main[1] }; await sleep(1100); }
-  hit = await nominatim(`${name} railway station`);
-  if (hit && (hit.type === 'station' || hit.category === 'railway' || hit.type === 'halt')) station = hit.name || '';
-  else { await sleep(1100); hit = await nominatim(name); }
+  if (main && main[3]) return { ll: [main[3], main[4]], city: main[0], station: main[1] }; // no lookup needed
+  const tries = main ? [`railway station ${main[2]}`, main[2], `railway station ${name}`] : [`railway station ${name}`, name];
+  let hit = null, first = null;
+  for (let i = 0; i < tries.length && !hit; i++) {
+    if (i) await sleep(1100);
+    const x = await nominatim(tries[i]);
+    if (isStation(x)) hit = x; else first = first || x;
+  }
+  hit = hit || first;
   if (!hit) return null;
   const a = hit.address || {};
-  const city = a.city || a.town || a.village || a.municipality || titleCase(name);
+  let city = main ? main[0] : a.city || a.town || a.village || a.municipality || titleCase(name);
+  let station = main ? main[1] : isStation(hit) ? hit.name || '' : '';
+  // typed e.g. "london st pancras": station "London St Pancras International" -> city "London"
+  const w = titleCase(name).split(/\s+/)[0];
+  if (!main && station.toLowerCase().startsWith(w.toLowerCase() + ' ')) city = w;
   if (station.toLowerCase().startsWith(city.toLowerCase())) station = station.slice(city.length).trim();
   if (station.toLowerCase() === city.toLowerCase()) station = '';
   return { ll: [+hit.lat, +hit.lon], city, station };
