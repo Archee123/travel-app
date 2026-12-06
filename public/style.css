@@ -1,0 +1,24 @@
+body { font: 16px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 900px; padding: 0 12px 60px; color: #111; }
+header { padding: 12px 0; border-bottom: 1px solid #ccc; margin-bottom: 12px; }
+a { color: #0645ad; }
+h1 { font-size: 1.5em; margin: .4em 0 .2em; } h2 { font-size: 1.2em; margin: 1.2em 0 .4em; } h3 { font-size: 1em; margin: 1em 0 .3em; }
+.muted { color: #666; font-size: .9em; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+.tabs a { padding: 4px 10px; border: 1px solid #ccc; text-decoration: none; color: #111; border-radius: 4px; }
+.tabs a.on { background: #111; color: #fff; border-color: #111; }
+.item { border: 1px solid #ddd; border-radius: 4px; padding: 8px 10px; margin: 6px 0; }
+.item .row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.item .acts button { font-size: .85em; }
+.day { border-left: 3px solid #111; padding: 2px 0 4px 10px; margin: 14px 0; }
+.day ul { margin: 4px 0; padding-left: 18px; }
+.tag { display: inline-block; font-size: .8em; padding: 0 6px; border: 1px solid #999; border-radius: 3px; margin-right: 4px; }
+.warn { color: #a40000; } .ok { color: #176b00; }
+button { font: inherit; padding: 4px 10px; cursor: pointer; }
+dialog { max-width: 560px; width: calc(100% - 40px); }
+dialog label { display: block; margin: 6px 0; font-size: .9em; }
+dialog input:not([type=checkbox]), dialog select, dialog textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 4px; }
+dialog .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: .9em; }
+td, th { border: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-align: top; }
+.err { background: #fee; border: 1px solid #c00; padding: 6px 10px; }
+@media print { header, .tabs, button, .acts { display: none !important; } }
