@@ -22,3 +22,5 @@ table { border-collapse: collapse; width: 100%; font-size: .9em; }
 td, th { border: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-align: top; }
 .err { background: #fee; border: 1px solid #c00; padding: 6px 10px; }
 @media print { header, .tabs, button, .acts { display: none !important; } }
+#map { height: 70vh; min-height: 360px; border: 1px solid #ccc; }
+.leaflet-tooltip { font-size: 12px; padding: 1px 4px; }

@@ -29,7 +29,7 @@ async function api(path, opts = {}) {
 let trip = null; // { id, name, data, updated_at }
 let tripsCache = null;
 
-async function saveTrip() {
+async function saveTrip(quiet) {
   try {
     const saved = await api(`/api/trips?id=${trip.id}`, { method: 'PUT', body: { name: trip.name, data: trip.data, updated_at: trip.updated_at } });
     trip = saved;
@@ -37,7 +37,7 @@ async function saveTrip() {
   } catch (e) {
     if (e.message !== 'login') { alert(e.message); await loadTrip(trip.id, true); }
   }
-  render();
+  if (!quiet) render();
 }
 
 async function loadTrip(id, force) {
@@ -186,6 +186,95 @@ function bookedTag(it) {
   return it.booked ? '<span class="tag ok">booked</span>' : '<span class="tag warn">not booked</span>';
 }
 
+
+// ---------- map (Leaflet + OpenStreetMap, loaded only when the Map tab is opened) ----------
+let leafletReady = null;
+function loadLeaflet() {
+  if (leafletReady) return leafletReady;
+  leafletReady = new Promise((resolve, reject) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/vendor/leaflet/leaflet.css';
+    document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = '/vendor/leaflet/leaflet.js';
+    js.onload = resolve; js.onerror = () => { leafletReady = null; reject(new Error('Could not load the map')); };
+    document.head.appendChild(js);
+  });
+  return leafletReady;
+}
+
+const placeKey = (name) => String(name || '').trim().toLowerCase();
+const MODE_COLOR = { train: '#c00000', plane: '#1f5fbf', bus: '#e07b00', car: '#555', ferry: '#008a8a', taxi: '#555', walk: '#888', other: '#888' };
+
+function placeNames(d) {
+  const names = [];
+  d.legs.forEach((l) => names.push(l.from, l.to));
+  d.stays.forEach((s) => names.push(s.city));
+  d.activities.forEach((a) => names.push(a.city));
+  return [...new Set(names.filter((n) => n && n.trim()).map((n) => n.trim()))];
+}
+
+// Look up coordinates once per place name (OpenStreetMap Nominatim, max 1 request/second)
+// and store them in the trip, so the map never geocodes the same place twice.
+async function geocode(q) {
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en' } });
+  const j = await r.json();
+  return j[0] ? [Number(j[0].lat), Number(j[0].lon)] : null;
+}
+
+async function fillCoords(status) {
+  const d = trip.data; d.places = d.places || {};
+  const missing = placeNames(d).filter((n) => !(placeKey(n) in d.places));
+  if (!missing.length) return;
+  for (let i = 0; i < missing.length; i++) {
+    status.textContent = `Finding places on the map (${i + 1}/${missing.length})…`;
+    if (i) await new Promise((r) => setTimeout(r, 1100));
+    try { d.places[placeKey(missing[i])] = await geocode(missing[i]); } catch { /* leave for next time */ }
+  }
+  status.textContent = '';
+  await saveTrip(true);
+}
+
+async function drawMap(el, status) {
+  try { await loadLeaflet(); } catch (e) { status.textContent = e.message; return; }
+  await fillCoords(status);
+  const d = trip.data, P = d.places || {};
+  const ll = (n) => P[placeKey(n)] || null;
+  const map = L.map(el);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  const bounds = [];
+
+  // route lines
+  d.legs.forEach((l) => {
+    const a = ll(l.from), b = ll(l.to);
+    if (!a || !b) return;
+    const dashed = l.mode === 'plane' || l.mode === 'ferry';
+    L.polyline([a, b], { color: MODE_COLOR[l.mode] || '#888', weight: 4, opacity: 0.8, dashArray: dashed ? '8 8' : null })
+      .bindPopup(`<b>${legTitle(l)}</b><br>${esc(fmtDate(l.depart))} ${esc(fmtTime(l.depart))}<br>${esc(l.operator || '')} ${money(l, d.currency)}${l.url ? '<br>' + link(l.url, 'book / info') : ''}`)
+      .addTo(map);
+  });
+
+  // one pin per place, with everything that happens there
+  const route = routeCities(d);
+  placeNames(d).forEach((name) => {
+    const p = ll(name); if (!p) return;
+    bounds.push(p);
+    const k = placeKey(name);
+    const stays = d.stays.filter((s) => placeKey(s.city) === k);
+    const acts = d.activities.filter((a) => placeKey(a.city) === k);
+    const stops = route.map((c, i) => (placeKey(c) === k ? i + 1 : 0)).filter(Boolean);
+    const html = `<b>${esc(name)}</b>${stops.length ? ` <span class="muted">(stop ${stops.join(', ')})</span>` : ''}
+      ${stays.map((s) => `<br>🏨 ${esc(s.name)} · ${esc(fmtDate(s.checkIn))} → ${esc(fmtDate(s.checkOut))} ${link(s.url, 'link')}`).join('')}
+      ${acts.map((a) => `<br>${a.kind === 'day trip' ? '🗺️' : '📍'} ${esc(a.title)} · ${esc(fmtDate(a.date))} ${link(a.url, 'link')}`).join('')}
+      <br><button data-fixplace="${esc(name)}">Wrong spot? Fix</button>`;
+    L.circleMarker(p, { radius: stays.length ? 9 : 6, color: '#111', weight: 2, fillColor: stops.length ? '#111' : '#fff', fillOpacity: 0.9 })
+      .bindTooltip(esc(name), { permanent: stops.length > 0, direction: 'top', offset: [0, -8] })
+      .bindPopup(html).addTo(map);
+  });
+
+  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 10 }); else map.setView([50, 10], 4);
+  const missing = placeNames(d).filter((n) => !ll(n));
+  if (missing.length) status.innerHTML = `<span class="warn">Couldn't find: ${missing.map(esc).join(', ')}</span>. Try a fuller name, e.g. "Paris, France".`;
+}
+
 // ---------- views ----------
 function showLogin() {
   $app.innerHTML = `<h1>Log in</h1><form id="login"><p><input type="password" name="pw" placeholder="Password" autocomplete="current-password" autofocus required></p>
@@ -301,14 +390,15 @@ async function viewTrip(id, tab) {
   await loadTrip(id);
   const d = trip.data;
   const cities = routeCities(d);
-  const tabs = [['overview', 'Overview'], ['legs', 'Travel'], ['stays', 'Stays'], ['activities', 'Activities'], ['details', 'Trip details']];
+  const tabs = [['overview', 'Overview'], ['map', 'Map'], ['legs', 'Travel'], ['stays', 'Stays'], ['activities', 'Activities'], ['details', 'Trip details']];
   const tot = totals(d);
   $app.innerHTML = `<h1>${esc(trip.name)}</h1>
     <div class="muted">${esc(fmtDate(d.start))}${d.end ? ' – ' + esc(fmtDate(d.end)) : ''}${d.travellers ? ' · ' + esc(d.travellers) : ''}</div>
     ${cities.length ? `<p><b>Route:</b> ${cities.map(esc).join(' → ')}</p>` : ''}
     ${tot ? `<p><b>Total so far:</b> ${tot}</p>` : ''}
     <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/trip/${id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>
-    <section>${tab === 'overview' ? viewOverview() : tab === 'details' ? viewDetails() : viewList(tab)}</section>`;
+    <section>${tab === 'overview' ? viewOverview() : tab === 'map' ? '<p id="mapstatus" class="muted"></p><div id="map"></div><p class="muted">Solid lines: train, bus, car. Dashed: plane or ferry. Filled pins are stops on the route; bigger pins have a stay.</p>' : tab === 'details' ? viewDetails() : viewList(tab)}</section>`;
+  if (tab === 'map') drawMap(document.getElementById('map'), document.getElementById('mapstatus'));
 
   $app.onclick = async (e) => {
     const t = e.target;
@@ -324,6 +414,14 @@ async function viewTrip(id, tab) {
     } else if (t.dataset.mv) {
       const [i, dir] = t.dataset.mv.split('|').map(Number);
       const l = d.legs; [l[i], l[i + dir]] = [l[i + dir], l[i]];
+      await saveTrip();
+    } else if (t.dataset.fixplace) {
+      const name = t.dataset.fixplace;
+      const q = prompt(`Search for "${name}" as (e.g. add the country):`, name);
+      if (!q) return;
+      const p = await geocode(q).catch(() => null);
+      if (!p) return alert('Not found, try another spelling.');
+      d.places = d.places || {}; d.places[placeKey(name)] = p;
       await saveTrip();
     } else if (t.id === 'edittrip') {
       openForm('Trip details', FIELDS.trip, { ...d, name: trip.name }, async (v) => { const { name, ...rest } = v; trip.name = name || trip.name; Object.assign(d, rest); await saveTrip(); });
