@@ -44,6 +44,7 @@ async function loadTrip(id, force) {
   if (!force && trip && trip.id === id) return trip;
   trip = await api(`/api/trips?id=${id}`);
   trip.data = Object.assign({ legs: [], stays: [], activities: [], currency: 'EUR' }, trip.data || {});
+  trip.data.legs.forEach(normaliseLeg);
   return trip;
 }
 
@@ -52,11 +53,14 @@ const MODES = ['train', 'plane', 'bus', 'car', 'ferry', 'taxi', 'walk', 'other']
 const MODE_ICON = { train: '🚆', plane: '✈️', bus: '🚌', car: '🚗', ferry: '⛴️', taxi: '🚕', walk: '🚶', other: '➡️' };
 const RES = { required: 'Reservation required', recommended: 'Reservation recommended', optional: 'Reservation optional', none: 'No reservation needed', notcovered: 'Not covered by pass' };
 
+const MORE = ['---']; // everything after this marker goes under "More details"
 const FIELDS = {
   legs: [
     ['mode', 'Transport', 'select', MODES],
     ['from', 'From'], ['to', 'To'],
-    ['depart', 'Departs', 'datetime-local'], ['arrive', 'Arrives', 'datetime-local'],
+    ['date', 'Day', 'date'], ['time', 'Time (optional)', 'time'],
+    MORE,
+    ['arriveTime', 'Arrival time', 'time'],
     ['railPick', 'Interrail helper: country & train type (fills operator, reservation and link)', 'railpick', null, 'train'],
     ['operator', 'Operator / airline'], ['number', 'Train / flight number'],
     ['reservation', 'Seat reservation (Interrail)', 'select', ['', ...Object.keys(RES)], 'train'],
@@ -67,16 +71,17 @@ const FIELDS = {
     ['notes', 'Notes', 'textarea'],
   ],
   stays: [
-    ['city', 'City'], ['name', 'Hotel / place'],
+    ['url', 'Booking.com (or any) link: paste it and the name and dates fill in', 'url'],
+    ['name', 'Hotel / place'], ['city', 'City'],
     ['checkIn', 'Check-in', 'date'], ['checkOut', 'Check-out', 'date'],
-    ['address', 'Address'], ['url', 'Link', 'url'],
+    MORE,
     ['price', 'Total price (number)', 'number'], ['currency', 'Currency'], ['estimate', 'Price is an estimate', 'checkbox'],
-    ['booked', 'Booked', 'checkbox'], ['ref', 'Booking reference'], ['notes', 'Notes', 'textarea'],
+    ['address', 'Address'], ['booked', 'Booked', 'checkbox'], ['ref', 'Booking reference'], ['notes', 'Notes', 'textarea'],
   ],
   activities: [
-    ['kind', 'Type', 'select', ['activity', 'day trip']],
-    ['title', 'What'], ['city', 'City / place'],
-    ['date', 'Date', 'date'], ['time', 'Time', 'time'],
+    ['title', 'What'], ['city', 'Where (city)'], ['date', 'Day', 'date'],
+    MORE,
+    ['time', 'Time', 'time'], ['kind', 'Type', 'select', ['activity', 'day trip']],
     ['url', 'Link', 'url'],
     ['price', 'Price (number)', 'number'], ['currency', 'Currency'], ['estimate', 'Price is an estimate', 'checkbox'],
     ['booked', 'Booked', 'checkbox'], ['ref', 'Booking reference'], ['notes', 'Notes', 'textarea'],
@@ -106,6 +111,7 @@ function railPickHtml(v) {
 function openForm(title, fields, values, onSave, onDelete) {
   const v = values || {};
   const rows = fields.map(([key, label, type = 'text', options, onlyMode]) => {
+    if (key === '---') return '<details><summary>More details (optional)</summary>';
     const wrapAttr = onlyMode ? ` data-only="${onlyMode}"` : '';
     let input;
     if (type === 'select') input = `<select name="${key}">${options.map((o) => `<option${v[key] === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
@@ -115,6 +121,7 @@ function openForm(title, fields, values, onSave, onDelete) {
     else input = `<input type="${type}" name="${key}" value="${esc(v[key])}"${type === 'number' ? ' step="any"' : ''}>`;
     return `<label${wrapAttr}>${esc(label)}${input}</label>`;
   });
+  if (fields.includes(MORE)) rows.push('</details>');
   $form.innerHTML = `<h2>${esc(title)}</h2>${rows.join('')}
     <div class="btns">${onDelete ? '<button type="button" data-act="del" class="warn">Delete</button>' : ''}
     <button type="button" data-act="cancel">Cancel</button><button type="submit">Save</button></div>`;
@@ -134,6 +141,12 @@ function openForm(title, fields, values, onSave, onDelete) {
     $form.elements.url.value = t[3] || info.url;
   };
 
+  const urlEl = $form.elements.url;
+  if (urlEl && $form.elements.checkIn) urlEl.oninput = () => {
+    const b = parseBookingUrl(urlEl.value);
+    for (const k of ['name', 'checkIn', 'checkOut']) if (b[k] && !$form.elements[k].value) $form.elements[k].value = b[k];
+  };
+
   $form.onclick = async (e) => {
     const act = e.target.dataset.act;
     if (act === 'cancel') $dlg.close();
@@ -143,7 +156,7 @@ function openForm(title, fields, values, onSave, onDelete) {
     e.preventDefault();
     const out = {};
     for (const [key, , type] of fields) {
-      const el = $form.elements[key];
+      const el = key !== '---' && $form.elements[key];
       if (!el) continue;
       out[key] = type === 'checkbox' ? el.checked : type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value.trim();
     }
@@ -154,6 +167,27 @@ function openForm(title, fields, values, onSave, onDelete) {
 }
 
 // ---------- helpers ----------
+// booking.com/hotel/fr/le-grand-hotel.en-gb.html?checkin=2027-05-01&checkout=2027-05-03
+function parseBookingUrl(u) {
+  try {
+    const url = new URL(u), out = {};
+    const m = url.pathname.match(/\/hotel\/[a-z]{2}\/([^./]+)/i);
+    if (m) out.name = m[1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    const q = (k) => url.searchParams.get(k);
+    const old = (p) => q(p + '_year') && `${q(p + '_year')}-${String(q(p + '_month')).padStart(2, '0')}-${String(q(p + '_monthday')).padStart(2, '0')}`;
+    const ci = q('checkin') || old('checkin'), co = q('checkout') || old('checkout');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ci || '')) out.checkIn = ci;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(co || '')) out.checkOut = co;
+    return out;
+  } catch { return {}; }
+}
+// older journeys stored depart/arrive as one date-time; split into day + optional times
+function normaliseLeg(l) {
+  if (l.depart && !l.date) { l.date = l.depart.slice(0, 10); l.time = l.depart.slice(11, 16); }
+  if (l.arrive && !l.arriveTime) l.arriveTime = l.arrive.slice(11, 16);
+  delete l.depart; delete l.arrive;
+  return l;
+}
 const fmtDate = (d) => (d ? new Date(d.length === 10 ? d + 'T12:00' : d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const fmtTime = (d) => (d && d.length > 10 ? d.slice(11, 16) : '');
 const dayOf = (d) => (d ? d.slice(0, 10) : '');
@@ -248,7 +282,7 @@ async function drawMap(el, status) {
     if (!a || !b) return;
     const dashed = l.mode === 'plane' || l.mode === 'ferry';
     L.polyline([a, b], { color: MODE_COLOR[l.mode] || '#888', weight: 4, opacity: 0.8, dashArray: dashed ? '8 8' : null })
-      .bindPopup(`<b>${legTitle(l)}</b><br>${esc(fmtDate(l.depart))} ${esc(fmtTime(l.depart))}<br>${esc(l.operator || '')} ${money(l, d.currency)}${l.url ? '<br>' + link(l.url, 'book / info') : ''}`)
+      .bindPopup(`<b>${legTitle(l)}</b><br>${esc(fmtDate(l.date))} ${esc(l.time || '')}<br>${esc(l.operator || '')} ${money(l, d.currency)}${l.url ? '<br>' + link(l.url, 'book / info') : ''}`)
       .addTo(map);
   });
 
@@ -273,6 +307,97 @@ async function drawMap(el, status) {
   if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 10 }); else map.setView([50, 10], 4);
   const missing = placeNames(d).filter((n) => !ll(n));
   if (missing.length) status.innerHTML = `<span class="warn">Couldn't find: ${missing.map(esc).join(', ')}</span>. Try a fuller name, e.g. "Paris, France".`;
+}
+
+// ---------- import from Claude ----------
+const IMPORT_EXAMPLE = {
+  legs: [{ mode: 'train', from: 'London', to: 'Paris', date: '2027-05-01', time: '09:01', arriveTime: '12:20', operator: 'Eurostar', number: '9014',
+    reservation: 'required', resFee: '€35 pass-holder fare', price: 35, currency: 'EUR', estimate: true, url: 'https://www.eurostar.com', notes: 'Book early, pass-holder seats are limited' }],
+  stays: [{ name: 'Hotel name', city: 'Paris', checkIn: '2027-05-01', checkOut: '2027-05-03', price: 240, currency: 'EUR', estimate: true, url: 'https://www.booking.com/...' }],
+  activities: [{ title: 'Versailles', kind: 'day trip', city: 'Versailles', date: '2027-05-02', time: '10:00', price: 21, currency: 'EUR', estimate: true, url: 'https://en.chateauversailles.fr', notes: 'RER C from Paris' }],
+};
+
+function claudePrompt(d) {
+  const route = routeCities(d);
+  return `I'm planning a trip in my trip planner app.
+Trip: ${trip.name}${d.start ? `, ${d.start} to ${d.end || '?'}` : ''}${d.pass ? `. Rail pass: ${d.pass}` : ''}.
+${route.length ? `Route so far: ${route.join(' -> ')}` : 'Route: (describe it here)'}
+${d.legs.length ? `Journeys so far:\n${d.legs.map((l) => `- ${l.mode} ${l.from} -> ${l.to} ${l.date || ''} ${l.time || ''}`).join('\n')}` : ''}
+
+Please research each train journey for an Interrail pass holder: typical departure times, operator, train number if known,
+whether a seat reservation is required/recommended/optional/none (or "notcovered" if the pass isn't valid), the reservation fee,
+a normal ticket price as a fallback, and the best link to book. Mark anything that is a guess with "estimate": true.
+Also suggest stays and activities only if I ask for them.
+
+Reply with ONLY JSON in exactly this shape (leave out fields you don't know; dates YYYY-MM-DD, times HH:MM):
+${JSON.stringify(IMPORT_EXAMPLE, null, 2)}`;
+}
+
+function parseImport(text) {
+  const t = text.replace(/```(json)?/gi, '');
+  const a = t.indexOf('{'), b = t.lastIndexOf('}'), c = t.indexOf('[');
+  let obj;
+  if (c !== -1 && (a === -1 || c < a)) obj = { legs: JSON.parse(t.slice(c, t.lastIndexOf(']') + 1)) };
+  else obj = JSON.parse(t.slice(a, b + 1));
+  const pick = (k) => (Array.isArray(obj[k]) ? obj[k].filter((x) => x && typeof x === 'object') : []);
+  return { legs: pick('legs').map(normaliseLeg), stays: pick('stays'), activities: pick('activities') };
+}
+
+function openImport() {
+  const d = trip.data;
+  $form.innerHTML = `<h2>Import from Claude</h2>
+    <p class="muted">1. Copy the prompt and paste it into Claude (add your route or questions).<br>
+    2. Paste Claude's answer below and press Import. Journeys, stays and activities are added to this trip.</p>
+    <p><button type="button" data-act="copy">Copy prompt for Claude</button> <span id="copied" class="ok"></span></p>
+    <label>Claude's answer<textarea name="paste" rows="10" placeholder='{"legs": [ ... ], "stays": [ ... ], "activities": [ ... ]}'></textarea></label>
+    <p id="imperr" class="warn"></p>
+    <div class="btns"><button type="button" data-act="cancel">Cancel</button><button type="submit">Import</button></div>`;
+  $form.onclick = async (e) => {
+    const act = e.target.dataset.act;
+    if (act === 'cancel') $dlg.close();
+    if (act === 'copy') {
+      try { await navigator.clipboard.writeText(claudePrompt(d)); document.getElementById('copied').textContent = 'Copied'; }
+      catch { $form.elements.paste.value = claudePrompt(d); }
+    }
+  };
+  $form.onsubmit = async (e) => {
+    e.preventDefault();
+    let got;
+    try { got = parseImport($form.elements.paste.value); } catch { document.getElementById('imperr').textContent = "Couldn't read that. Paste Claude's JSON answer exactly as given."; return; }
+    const n = got.legs.length + got.stays.length + got.activities.length;
+    if (!n) { document.getElementById('imperr').textContent = 'Nothing to import found.'; return; }
+    for (const k of ['legs', 'stays', 'activities']) for (const it of got[k]) {
+      // same journey/stay already there? update it instead of adding a duplicate
+      const same = d[k].find((x) => (k === 'legs' ? placeKey(x.from) === placeKey(it.from) && placeKey(x.to) === placeKey(it.to)
+        : k === 'stays' ? placeKey(x.name) === placeKey(it.name) : placeKey(x.title) === placeKey(it.title)));
+      if (same) Object.assign(same, it, { id: same.id }); else d[k].push({ currency: d.currency, ...it, id: uid() });
+    }
+    $dlg.close();
+    await saveTrip();
+    alert(`Imported ${n} item${n > 1 ? 's' : ''}.`);
+  };
+  $dlg.showModal();
+}
+
+function openQuickRoute() {
+  $form.innerHTML = `<h2>Quick route</h2>
+    <p class="muted">Type the places in order, one per line. Add a day after a comma if you know it. A journey is created between each pair.</p>
+    <label>Places<textarea name="route" rows="8" placeholder="London, 2027-05-01&#10;Paris, 2027-05-03&#10;Milan&#10;Venice"></textarea></label>
+    <label>Transport<select name="mode">${MODES.map((m) => `<option>${m}</option>`).join('')}</select></label>
+    <div class="btns"><button type="button" data-act="cancel">Cancel</button><button type="submit">Add journeys</button></div>`;
+  $form.onclick = (e) => { if (e.target.dataset.act === 'cancel') $dlg.close(); };
+  $form.onsubmit = async (e) => {
+    e.preventDefault();
+    const stops = $form.elements.route.value.split('\n').map((l) => l.split(',').map((x) => x.trim())).filter((x) => x[0]);
+    const mode = $form.elements.mode.value;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(stops[i][1] || '') ? stops[i][1] : '';
+      trip.data.legs.push({ id: uid(), mode, from: stops[i][0], to: stops[i + 1][0], date, currency: trip.data.currency });
+    }
+    $dlg.close();
+    await saveTrip();
+  };
+  $dlg.showModal();
 }
 
 // ---------- views ----------
@@ -305,7 +430,7 @@ function itemCard(kind, it, i, list) {
   let head, sub = [];
   if (kind === 'legs') {
     head = legTitle(it);
-    sub.push([fmtDate(it.depart), fmtTime(it.depart) && `${fmtTime(it.depart)}${it.arrive ? '–' + fmtTime(it.arrive) : ''}`].filter(Boolean).join(' '));
+    sub.push(esc([fmtDate(it.date), it.time && `${it.time}${it.arriveTime ? '–' + it.arriveTime : ''}`].filter(Boolean).join(' ')));
     sub.push([it.operator, it.number].filter(Boolean).map(esc).join(' '));
     if (it.mode === 'train' && it.reservation) sub.push(`<span class="${it.reservation === 'required' || it.reservation === 'notcovered' ? 'warn' : ''}">${esc(RES[it.reservation])}${it.resFee ? ': ' + esc(it.resFee) : ''}</span>`);
   } else if (kind === 'stays') {
@@ -324,13 +449,12 @@ function itemCard(kind, it, i, list) {
 }
 
 const LABEL = { legs: 'Travel', stays: 'Stays', activities: 'Activities & day trips' };
-const SINGULAR = { legs: 'journey', stays: 'stay', activities: 'activity' };
+const SINGULAR = { legs: 'journey', stays: 'hotel', activities: 'activity' };
 
 function viewList(kind) {
   const list = trip.data[kind];
   const sorted = kind === 'legs' ? list : [...list].sort((a, b) => (a.checkIn || a.date || '').localeCompare(b.checkIn || b.date || ''));
-  return `<p><button data-add="${kind}">+ Add ${SINGULAR[kind]}</button></p>
-    ${kind === 'legs' ? '<p class="muted">Journeys are shown in route order; use ↑↓ to reorder. For trains, the Interrail helper fills in the operator, reservation rules and booking site.</p>' : ''}
+  return `${kind === 'legs' ? '<p class="muted">Journeys are shown in route order; use ↑↓ to reorder. For trains, the Interrail helper fills in the operator, reservation rules and booking site.</p>' : ''}
     ${sorted.length ? sorted.map((it) => itemCard(kind, it, list.indexOf(it), list)).join('') : '<p class="muted">Nothing yet.</p>'}`;
 }
 
@@ -338,7 +462,7 @@ function viewOverview() {
   const d = trip.data;
   // collect all dates
   const dates = new Set();
-  d.legs.forEach((l) => l.depart && dates.add(dayOf(l.depart)));
+  d.legs.forEach((l) => l.date && dates.add(l.date));
   d.activities.forEach((a) => a.date && dates.add(a.date));
   d.stays.forEach((s) => {
     if (!s.checkIn) return;
@@ -357,14 +481,19 @@ function viewOverview() {
   d.stays.forEach((s) => !s.booked && todo.push(`🏨 ${esc(s.name || 'Stay')} in ${esc(s.city)} ${link(s.url, 'book')}`));
   d.activities.forEach((a) => !a.booked && a.url && todo.push(`${esc(a.title)} ${link(a.url, 'book')}`));
 
+  const undated = [
+    ...d.legs.filter((l) => !l.date).map((l) => `${legTitle(l)} ${esc(l.operator || '')}`),
+    ...d.stays.filter((x) => !x.checkIn).map((x) => `🏨 ${esc(x.name)}${x.city ? ', ' + esc(x.city) : ''}`),
+    ...d.activities.filter((a) => !a.date).map((a) => `📍 ${esc(a.title)}${a.city ? ' (' + esc(a.city) + ')' : ''}`),
+  ];
   const dayHtml = days.map((day, n) => {
-    const legs = d.legs.filter((l) => dayOf(l.depart) === day).sort((a, b) => (a.depart || '').localeCompare(b.depart || ''));
+    const legs = d.legs.filter((l) => l.date === day).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
     const acts = d.activities.filter((a) => a.date === day).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
     const ins = d.stays.filter((s) => s.checkIn === day), outs = d.stays.filter((s) => s.checkOut === day);
     const night = d.stays.find((s) => s.checkIn && s.checkIn <= day && (!s.checkOut || s.checkOut > day));
     const lines = [
       ...outs.map((s) => `Check out: ${esc(s.name)}`),
-      ...legs.map((l) => `${fmtTime(l.depart) ? '<b>' + fmtTime(l.depart) + '</b> ' : ''}${legTitle(l)}${l.arrive ? ' (arr. ' + esc(fmtTime(l.arrive)) + ')' : ''} ${esc(l.operator || '')}${l.mode === 'train' && l.reservation === 'required' ? ' <span class="warn">· reservation needed</span>' : ''}`),
+      ...legs.map((l) => `${l.time ? '<b>' + esc(l.time) + '</b> ' : ''}${legTitle(l)}${l.arriveTime ? ' (arr. ' + esc(l.arriveTime) + ')' : ''} ${esc(l.operator || '')}${l.mode === 'train' && l.reservation === 'required' ? ' <span class="warn">· reservation needed</span>' : ''}`),
       ...ins.map((s) => `Check in: ${esc(s.name)}${s.address ? ', ' + esc(s.address) : ''}`),
       ...acts.map((a) => `${a.time ? '<b>' + esc(a.time) + '</b> ' : ''}${a.kind === 'day trip' ? '🗺️ Day trip: ' : '📍 '}${esc(a.title)}${a.city ? ' (' + esc(a.city) + ')' : ''}`),
     ];
@@ -373,7 +502,8 @@ function viewOverview() {
   }).join('');
 
   return `${todo.length ? `<h2>Still to book (${todo.length})</h2><ul>${todo.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
-    <h2>Day by day</h2>${dayHtml || '<p class="muted">Add journeys, stays or activities with dates to see the timeline.</p>'}`;
+    <h2>Day by day</h2>${dayHtml || '<p class="muted">Add journeys, stays or activities with dates to see the timeline.</p>'}
+    ${undated.length ? `<h2>No day set yet</h2><ul>${undated.map((l) => `<li>${l}</li>`).join('')}</ul>` : ''}`;
 }
 
 function viewDetails() {
@@ -396,6 +526,8 @@ async function viewTrip(id, tab) {
     <div class="muted">${esc(fmtDate(d.start))}${d.end ? ' – ' + esc(fmtDate(d.end)) : ''}${d.travellers ? ' · ' + esc(d.travellers) : ''}</div>
     ${cities.length ? `<p><b>Route:</b> ${cities.map(esc).join(' → ')}</p>` : ''}
     ${tot ? `<p><b>Total so far:</b> ${tot}</p>` : ''}
+    <p class="actions"><button data-add="legs">+ Journey</button> <button data-add="stays">+ Hotel</button> <button data-add="activities">+ Activity</button>
+      <button id="quickroute">Quick route</button> <button id="import">Import from Claude</button></p>
     <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/trip/${id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <section>${tab === 'overview' ? viewOverview() : tab === 'map' ? '<p id="mapstatus" class="muted"></p><div id="map"></div><p class="muted">Solid lines: train, bus, car. Dashed: plane or ferry. Filled pins are stops on the route; bigger pins have a stay.</p>' : tab === 'details' ? viewDetails() : viewList(tab)}</section>`;
   if (tab === 'map') drawMap(document.getElementById('map'), document.getElementById('mapstatus'));
@@ -404,7 +536,9 @@ async function viewTrip(id, tab) {
     const t = e.target;
     if (t.dataset.add) {
       const kind = t.dataset.add;
-      openForm(`Add ${SINGULAR[kind]}`, FIELDS[kind], { currency: d.currency, mode: 'train' }, async (v) => { d[kind].push({ id: uid(), ...v }); await saveTrip(); });
+      const last = d.legs[d.legs.length - 1] || {};
+      const defaults = kind === 'legs' ? { mode: last.mode || 'train', from: last.to || '' } : kind === 'stays' ? { city: last.to || '' } : {};
+      openForm(`Add ${SINGULAR[kind]}`, FIELDS[kind], { currency: d.currency, ...defaults }, async (v) => { d[kind].push({ id: uid(), ...v }); await saveTrip(); });
     } else if (t.dataset.edit) {
       const [kind, i] = t.dataset.edit.split('|');
       const it = d[kind][+i];
@@ -423,6 +557,8 @@ async function viewTrip(id, tab) {
       if (!p) return alert('Not found, try another spelling.');
       d.places = d.places || {}; d.places[placeKey(name)] = p;
       await saveTrip();
+    } else if (t.id === 'import') { openImport();
+    } else if (t.id === 'quickroute') { openQuickRoute();
     } else if (t.id === 'edittrip') {
       openForm('Trip details', FIELDS.trip, { ...d, name: trip.name }, async (v) => { const { name, ...rest } = v; trip.name = name || trip.name; Object.assign(d, rest); await saveTrip(); });
     } else if (t.id === 'deltrip' && confirm(`Delete "${trip.name}" and everything in it?`)) {

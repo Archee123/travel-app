@@ -24,3 +24,6 @@ td, th { border: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-al
 @media print { header, .tabs, button, .acts { display: none !important; } }
 #map { height: 70vh; min-height: 360px; border: 1px solid #ccc; }
 .leaflet-tooltip { font-size: 12px; padding: 1px 4px; }
+dialog details { margin-top: 8px; border-top: 1px solid #ddd; padding-top: 6px; }
+dialog summary { cursor: pointer; color: #0645ad; }
+.actions button { margin: 2px 0; }
