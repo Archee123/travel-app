@@ -188,7 +188,7 @@ function bookedTag(it) {
 
 // ---------- views ----------
 function showLogin() {
-  $app.innerHTML = `<h1>Log in</h1><form id="login"><p><input type="password" name="pw" placeholder="Password" autofocus required></p>
+  $app.innerHTML = `<h1>Log in</h1><form id="login"><p><input type="password" name="pw" placeholder="Password" autocomplete="current-password" autofocus required></p>
     <button>Log in</button> <span id="lerr" class="warn"></span></form>`;
   document.getElementById('login').onsubmit = async (e) => {
     e.preventDefault();
