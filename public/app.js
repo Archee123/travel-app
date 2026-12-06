@@ -159,6 +159,7 @@ function openForm(title, fields, values, onSave, onDelete) {
       const el = key !== '---' && $form.elements[key];
       if (!el) continue;
       out[key] = type === 'checkbox' ? el.checked : type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value.trim();
+      if (['from', 'to', 'city', 'name', 'title'].includes(key)) out[key] = titleCase(out[key]);
     }
     $dlg.close();
     await onSave(out);
@@ -246,32 +247,71 @@ function placeNames(d) {
   return [...new Set(names.filter((n) => n && n.trim()).map((n) => n.trim()))];
 }
 
-// Look up coordinates once per place name (OpenStreetMap Nominatim, max 1 request/second)
-// and store them in the trip, so the map never geocodes the same place twice.
-async function geocode(q) {
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en' } });
-  const j = await r.json();
-  return j[0] ? [Number(j[0].lat), Number(j[0].lon)] : null;
+// ---------- places & rail lines (looked up once, then stored in the trip) ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const titleCase = (t) => (t && t === t.toLowerCase() ? t.replace(/(^|[\s\-'(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : t);
+
+// OpenStreetMap Nominatim: max 1 request/second; we only call it for places never seen before.
+async function nominatim(q, extra = '') {
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1${extra}&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en' } });
+  return (await r.json())[0] || null;
+}
+
+// Returns { ll: [lat, lon], city, station } for a typed place name.
+async function geocode(name) {
+  const main = MAIN_STATIONS[placeKey(name)];
+  let hit = null, station = '';
+  if (main) { hit = await nominatim(main[2]); if (hit) return { ll: [+hit.lat, +hit.lon], city: main[0], station: main[1] }; await sleep(1100); }
+  hit = await nominatim(`${name} railway station`);
+  if (hit && (hit.type === 'station' || hit.category === 'railway' || hit.type === 'halt')) station = hit.name || '';
+  else { await sleep(1100); hit = await nominatim(name); }
+  if (!hit) return null;
+  const a = hit.address || {};
+  const city = a.city || a.town || a.village || a.municipality || titleCase(name);
+  if (station.toLowerCase().startsWith(city.toLowerCase())) station = station.slice(city.length).trim();
+  if (station.toLowerCase() === city.toLowerCase()) station = '';
+  return { ll: [+hit.lat, +hit.lon], city, station };
+}
+const placeLL = (p) => (Array.isArray(p) ? p : p && p.ll) || null;
+
+// Train lines follow the real tracks: BRouter's "rail" profile over OpenStreetMap railway data.
+const routeKey = (l) => `${placeKey(l.from)}|${placeKey(l.to)}`;
+async function railLine(a, b) {
+  const r = await fetch(`https://brouter.de/brouter?lonlats=${a[1]},${a[0]}|${b[1]},${b[0]}&profile=rail&alternativeidx=0&format=geojson`);
+  if (!r.ok) return null;
+  const coords = (await r.json()).features?.[0]?.geometry?.coordinates;
+  if (!coords || coords.length < 2) return null;
+  // keep it small: every Nth point, rounded to ~10 m, max ~300 points
+  const step = Math.max(1, Math.ceil(coords.length / 300));
+  const out = coords.filter((_, i) => i % step === 0 || i === coords.length - 1).map((c) => [Math.round(c[1] * 1e4) / 1e4, Math.round(c[0] * 1e4) / 1e4]);
+  return out;
 }
 
 async function fillCoords(status) {
-  const d = trip.data; d.places = d.places || {};
-  const missing = placeNames(d).filter((n) => !(placeKey(n) in d.places));
-  if (!missing.length) return;
+  const d = trip.data; d.places = d.places || {}; d.routes = d.routes || {};
+  let changed = false;
+  const missing = placeNames(d).filter((n) => { const p = d.places[placeKey(n)]; return p === undefined || Array.isArray(p); });
   for (let i = 0; i < missing.length; i++) {
     status.textContent = `Finding places on the map (${i + 1}/${missing.length})…`;
-    if (i) await new Promise((r) => setTimeout(r, 1100));
-    try { d.places[placeKey(missing[i])] = await geocode(missing[i]); } catch { /* leave for next time */ }
+    if (i) await sleep(1100);
+    try { d.places[placeKey(missing[i])] = await geocode(missing[i]); changed = true; } catch { /* try again next time */ }
+  }
+  const trains = d.legs.filter((l) => l.mode === 'train' && placeLL(d.places[placeKey(l.from)]) && placeLL(d.places[placeKey(l.to)]) && !(routeKey(l) in d.routes));
+  for (let i = 0; i < trains.length; i++) {
+    status.textContent = `Tracing rail lines (${i + 1}/${trains.length})…`;
+    const l = trains[i];
+    try { d.routes[routeKey(l)] = await railLine(placeLL(d.places[placeKey(l.from)]), placeLL(d.places[placeKey(l.to)])); changed = true; } catch { /* straight line for now */ }
   }
   status.textContent = '';
-  await saveTrip(true);
+  if (changed) await saveTrip(true);
 }
 
 async function drawMap(el, status) {
   try { await loadLeaflet(); } catch (e) { status.textContent = e.message; return; }
   await fillCoords(status);
   const d = trip.data, P = d.places || {};
-  const ll = (n) => P[placeKey(n)] || null;
+  const ll = (n) => placeLL(P[placeKey(n)]);
+  const R = d.routes || {};
   const map = L.map(el);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
   const bounds = [];
@@ -281,7 +321,8 @@ async function drawMap(el, status) {
     const a = ll(l.from), b = ll(l.to);
     if (!a || !b) return;
     const dashed = l.mode === 'plane' || l.mode === 'ferry';
-    L.polyline([a, b], { color: MODE_COLOR[l.mode] || '#888', weight: 4, opacity: 0.8, dashArray: dashed ? '8 8' : null })
+    const path = (l.mode === 'train' && R[routeKey(l)]) || [a, b];
+    L.polyline(path, { color: MODE_COLOR[l.mode] || '#888', weight: 4, opacity: 0.8, dashArray: dashed ? '8 8' : null })
       .bindPopup(`<b>${legTitle(l)}</b><br>${esc(fmtDate(l.date))} ${esc(l.time || '')}<br>${esc(l.operator || '')} ${money(l, d.currency)}${l.url ? '<br>' + link(l.url, 'book / info') : ''}`)
       .addTo(map);
   });
@@ -295,18 +336,20 @@ async function drawMap(el, status) {
     const stays = d.stays.filter((s) => placeKey(s.city) === k);
     const acts = d.activities.filter((a) => placeKey(a.city) === k);
     const stops = route.map((c, i) => (placeKey(c) === k ? i + 1 : 0)).filter(Boolean);
-    const html = `<b>${esc(name)}</b>${stops.length ? ` <span class="muted">(stop ${stops.join(', ')})</span>` : ''}
+    const info = P[k] || {}, city = info.city || titleCase(name), station = info.station || '';
+    const label = `<b>${esc(city)}</b>${station ? '<br>' + esc(station) : ''}`;
+    const html = `${label}${stops.length ? ` <span class="muted">(stop ${stops.join(', ')})</span>` : ''}
       ${stays.map((s) => `<br>🏨 ${esc(s.name)} · ${esc(fmtDate(s.checkIn))} → ${esc(fmtDate(s.checkOut))} ${link(s.url, 'link')}`).join('')}
       ${acts.map((a) => `<br>${a.kind === 'day trip' ? '🗺️' : '📍'} ${esc(a.title)} · ${esc(fmtDate(a.date))} ${link(a.url, 'link')}`).join('')}
       <br><button data-fixplace="${esc(name)}">Wrong spot? Fix</button>`;
     L.circleMarker(p, { radius: stays.length ? 9 : 6, color: '#111', weight: 2, fillColor: stops.length ? '#111' : '#fff', fillOpacity: 0.9 })
-      .bindTooltip(esc(name), { permanent: stops.length > 0, direction: 'top', offset: [0, -8] })
+      .bindTooltip(label, { permanent: stops.length > 0, direction: 'top', offset: [0, -8] })
       .bindPopup(html).addTo(map);
   });
 
   if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 10 }); else map.setView([50, 10], 4);
   const missing = placeNames(d).filter((n) => !ll(n));
-  if (missing.length) status.innerHTML = `<span class="warn">Couldn't find: ${missing.map(esc).join(', ')}</span>. Try a fuller name, e.g. "Paris, France".`;
+  if (missing.length) status.innerHTML = `<span class="warn">Couldn't find: ${missing.map(esc).join(', ')}</span>. Click "Wrong spot? Fix" on a pin or use a fuller name.`;
 }
 
 // ---------- import from Claude ----------
@@ -392,7 +435,7 @@ function openQuickRoute() {
     const mode = $form.elements.mode.value;
     for (let i = 0; i < stops.length - 1; i++) {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(stops[i][1] || '') ? stops[i][1] : '';
-      trip.data.legs.push({ id: uid(), mode, from: stops[i][0], to: stops[i + 1][0], date, currency: trip.data.currency });
+      trip.data.legs.push({ id: uid(), mode, from: titleCase(stops[i][0]), to: titleCase(stops[i + 1][0]), date, currency: trip.data.currency });
     }
     $dlg.close();
     await saveTrip();
@@ -551,11 +594,13 @@ async function viewTrip(id, tab) {
       await saveTrip();
     } else if (t.dataset.fixplace) {
       const name = t.dataset.fixplace;
-      const q = prompt(`Search for "${name}" as (e.g. add the country):`, name);
+      const q = prompt(`Which place or station is "${name}"? (e.g. "London St Pancras" or "Paris, France")`, name);
       if (!q) return;
       const p = await geocode(q).catch(() => null);
       if (!p) return alert('Not found, try another spelling.');
       d.places = d.places || {}; d.places[placeKey(name)] = p;
+      // re-trace rail lines touching this place
+      Object.keys(d.routes || {}).forEach((rk) => rk.split('|').includes(placeKey(name)) && delete d.routes[rk]);
       await saveTrip();
     } else if (t.id === 'import') { openImport();
     } else if (t.id === 'quickroute') { openQuickRoute();
