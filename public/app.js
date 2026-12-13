@@ -591,16 +591,25 @@ function viewOverview() {
     const ins = d.stays.filter((s) => s.checkIn === day), outs = d.stays.filter((s) => s.checkOut === day);
     const night = d.stays.find((s) => s.checkIn && s.checkIn <= day && (!s.checkOut || s.checkOut > day));
     const rows = [
-      ...outs.map((s) => row('hotel', '', '', `Check out: ${esc(s.name)}`, '', null)),
       ...legs.map((l) => row(l.mode, l.time, l.arriveTime, legTitle(l), [l.operator, l.number].filter(Boolean).map(esc).join(' ') + (l.resFee ? ` · ${esc(l.resFee)}` : '') + (money(l, d.currency) && !l.resFee ? ` · ${money(l, d.currency)}` : ''), l)),
-      ...ins.map((s) => row('hotel', '', '', `Check in: ${esc(s.name || 'stay')}`, esc(s.address || s.city || ''), s)),
       ...acts.map((a) => row(a.kind === 'day trip' ? 'daytrip' : 'pin', a.time, '', `${a.kind === 'day trip' ? 'Day trip: ' : ''}${esc(a.title)}`, [esc(a.city), money(a, d.currency)].filter(Boolean).join(' · '), a)),
     ];
     const dt = new Date(day + 'T12:00');
+    // every day has a hotel slot: tonight's stay, or an empty slot to fill
+    const si = night ? d.stays.indexOf(night) : -1;
+    const nights = night && night.checkOut ? Math.round((new Date(night.checkOut) - new Date(night.checkIn)) / 864e5) : 0;
+    const nightNo = night ? Math.round((new Date(day) - new Date(night.checkIn)) / 864e5) + 1 : 0;
+    const stay = night
+      ? `<div class="stay-slot"><span class="ic">${icon('hotel', 'Hotel')}</span><div><div class="label">Tonight</div>
+          <div class="what">${esc(night.name || 'Stay')}${night.city ? `<span class="sub">, ${esc(night.city)}</span>` : ''}</div>
+          <div class="sub">${nights > 1 ? `Night ${nightNo} of ${nights}` : '1 night'}${night.checkIn === day ? ' · check in today' : ''}${outs.length ? ` · check out ${esc(outs[0].name)} today` : ''}</div></div>
+          ${statusChip(night)}<button class="btn-icon" data-edit="stays|${si}" aria-label="Edit hotel">${icon('edit')}</button></div>`
+      : `<div class="stay-slot empty"><span class="ic">${icon('hotel')}</span><div><div class="label">Tonight</div><div class="sub">No hotel yet${outs.length ? ` · check out ${esc(outs[0].name)} today` : ''}</div></div>
+          <button class="btn-sm" data-add="stays" data-day="${day}">${icon('plus')}Add hotel</button></div>`;
     return `<section class="card day"><header class="day-head">
       <div class="date-block"><span class="dnum">${dt.getDate()}</span><span class="dtxt"><b>${dt.toLocaleDateString('en-GB', { weekday: 'long' })}</b><span>${dt.toLocaleDateString('en-GB', { month: 'long' })} · Day ${n + 1}</span></span></div>
-      ${night ? `<span class="night">${icon('hotel')}${esc(night.city || night.name)}</span>` : ''}</header>
-      ${rows.join('') || '<div class="free">Free day</div>'}</section>`;
+      </header>
+      ${rows.join('')}${stay}</section>`;
   }).join('');
 
   return `<div class="overview"><div>
@@ -650,7 +659,13 @@ async function viewTrip(id, tab) {
     if (t.dataset.add) {
       const kind = t.dataset.add;
       const last = d.legs[d.legs.length - 1] || {};
-      const defaults = kind === 'legs' ? { mode: last.mode || 'train', from: last.to || '' } : kind === 'stays' ? { city: last.to || '' } : {};
+      let defaults = kind === 'legs' ? { mode: last.mode || 'train', from: last.to || '' } : kind === 'stays' ? { city: last.to || '' } : {};
+      if (kind === 'stays' && t.dataset.day) {
+        // hotel for a given night: check in that day, out the next; city = where the last journey up to that day ends
+        const day = t.dataset.day, next = new Date(day + 'T12:00'); next.setDate(next.getDate() + 1);
+        const before = d.legs.filter((l) => l.date && l.date <= day).sort((a, b) => `${a.date}${a.time || ''}`.localeCompare(`${b.date}${b.time || ''}`)).pop();
+        defaults = { city: (before || last).to || '', checkIn: day, checkOut: next.toISOString().slice(0, 10) };
+      }
       openForm(`Add ${SINGULAR[kind]}`, FIELDS[kind], { currency: d.currency, ...defaults }, async (v) => { d[kind].push({ id: uid(), ...v }); await saveTrip(); });
     } else if (t.dataset.edit) {
       const [kind, i] = t.dataset.edit.split('|');

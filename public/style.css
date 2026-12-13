@@ -117,6 +117,21 @@ button:disabled { opacity: .35; cursor: default; }
 .side-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: var(--s-2); border-bottom: 1px solid var(--c-line); }
 .side-head .n { font: 700 13px/1 var(--font-mono); color: var(--c-alert); }
 
+/* every day card ends with tonight's hotel */
+.stay-slot { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; margin: var(--s-2) var(--s-3) var(--s-3); padding: var(--s-3); border-radius: var(--r-control); background: var(--c-raised); }
+.stay-slot .ic { color: var(--c-text-2); display: flex; }
+.stay-slot .label { margin-bottom: 2px; }
+.stay-slot .what { font-weight: 600; }
+.stay-slot .sub { font-size: 14px; color: var(--c-text-2); font-weight: 400; }
+.stay-slot.empty { background: transparent; border: 1px dashed var(--c-line-strong); grid-template-columns: 24px minmax(0, 1fr) auto; }
+.board-row + .stay-slot { margin-top: var(--s-1); }
+@media (max-width: 760px) {
+  .stay-slot { grid-template-columns: minmax(0, 1fr) auto; margin: var(--s-1) var(--s-2) var(--s-2); }
+  .stay-slot .ic { display: none; }
+  .stay-slot .chip { grid-row: 2; justify-self: start; }
+  .stay-slot.empty { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
 /* ---- list tabs (Travel, Stays, Activities) ---- */
 .board-row.item { grid-template-columns: 96px 24px minmax(0, 1fr) auto auto; }
 .when { display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }
