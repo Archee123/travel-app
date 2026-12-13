@@ -1,0 +1,39 @@
+/* Design tokens: "Departures". Dark UI based on a station departure board.
+   Every colour, font, size, space and radius in the app comes from here. No web fonts. */
+:root {
+  color-scheme: dark;
+  /* surfaces */
+  --c-bg: #0E0F11;          /* page */
+  --c-surface: #16181B;     /* panels, day headers, dialogs */
+  --c-raised: #1D2024;      /* secondary buttons, inputs */
+  --c-line: #2A2E33;        /* panel borders, section rules */
+  --c-line-soft: #22262A;   /* row dividers */
+  --c-line-strong: #3A3F45; /* input borders, neutral chips */
+  /* text */
+  --c-text: #E8E6E1;
+  --c-text-2: #A3A7AD;      /* secondary */
+  --c-text-3: #868B93;      /* labels and meta */
+  /* accent + status */
+  --c-accent: #F2B33D;      /* board amber: times, primary buttons, links, active tab */
+  --c-accent-hover: #FFD27A;
+  --c-on-accent: #0E0F11;
+  --c-alert: #FF8A65;       /* seat reservation or ticket needed */
+  --c-ok: #8AB4F8; --c-ok-bg: #22344D; /* booked: blue, so it differs from orange for colour-blind eyes */
+  /* map lines by mode (drawn on light OSM tiles) */
+  --c-train: #D9480F; --c-plane: #1F5F8B; --c-bus: #9A6700; --c-ferry: #0B7285; --c-road: #495057;
+
+  /* type */
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --fs-xs: 11px; --fs-sm: 13px; --fs-md: 15px; --fs-lg: 17px; --fs-xl: 20px; --fs-2xl: clamp(24px, 5vw, 30px); --fs-num: 34px;
+  --lh: 1.45;
+  --track-label: .1em;
+
+  /* space (4px scale) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
+
+  /* shape: small and varied on purpose */
+  --r-chip: 3px; --r-control: 4px; --r-panel: 8px;
+  --tap: 44px;
+  --page-max: 1200px;
+}
