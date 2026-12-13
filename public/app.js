@@ -69,9 +69,11 @@ const ICON_PATHS = {
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   map: '<path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5V4l-6 2.5zM9 4v13M15 6.5v13"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
-  more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>', check: '<path d="M5 12l5 5 9-10"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  alert: '<path d="M12 8v5M12 16.5h.01"/><circle cx="12" cy="12" r="9"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>', book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/>',
 };
-const icon = (name, label) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${ICON_PATHS[name] || ICON_PATHS.other}</svg>`;
+const icon = (name, label) => `<svg class="icon t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${ICON_PATHS[name] || ICON_PATHS.other}</svg>`;
 const modeBadge = (mode, alt) => `<span class="mode${alt ? ' alt' : ''}">${icon(mode, mode)}</span>`;
 const RES = { required: 'Reservation required', recommended: 'Reservation recommended', optional: 'Reservation optional', none: 'No reservation needed', notcovered: 'Not covered by pass' };
 
@@ -239,7 +241,7 @@ function totals(d) {
   return s ? `${est ? '~' : ''}${s}${est ? ' (includes estimates)' : ''}` : '';
 }
 
-const chip = (text, kind) => `<span class="chip${kind ? ' chip-' + kind : ''}">${esc(text)}</span>`;
+const chip = (text, kind) => `<span class="t-chip${kind ? ' t-chip--' + kind : ''}">${kind === 'ok' ? icon('check') : kind && kind.startsWith('alert') ? icon('alert') : ''}${esc(text)}</span>`;
 function bookedTag(it) {
   return it.booked ? chip('Booked', 'ok') : chip('Not booked');
 }
@@ -496,7 +498,7 @@ async function viewTrips() {
   tripsCache = tripsCache || (await api('/api/trips'));
   $app.innerHTML = `<div class="page-head"><h1>Trips</h1><button id="newtrip" class="btn-primary">New trip</button></div>
     <h2>${tripsCache.length} trip${tripsCache.length === 1 ? '' : 's'}</h2>
-    ${tripsCache.length ? `<div class="trip-list">${tripsCache.map((t) => `<a class="trip-row" href="#/trip/${t.id}">
+    ${tripsCache.length ? `<div class="trip-list t-card">${tripsCache.map((t) => `<a class="trip-row" href="#/trip/${t.id}">
       <span><span class="name">${esc(t.name)}</span><br><span class="when">${dateRange(t.start, t.end) || 'No dates yet'}</span></span>
       <span class="muted" aria-hidden="true">→</span></a>`).join('')}</div>`
       : '<p class="empty">No trips yet. Start one with New trip.</p>'}`;
@@ -509,7 +511,6 @@ async function viewTrips() {
 }
 
 const itemIcon = (kind, it) => (kind === 'legs' ? it.mode : kind === 'stays' ? 'hotel' : it.kind === 'day trip' ? 'daytrip' : 'pin');
-const timeCell = (t, t2) => `<div class="t">${t ? `${esc(t)}${t2 ? `<small>→ ${esc(t2)}</small>` : ''}` : ''}</div>`;
 const whenCell = (date, t, t2) => `<div class="when">${date ? `<b>${esc(fmtShort(date))}</b>` : '<b class="none">No date</b>'}${t ? `<span class="t">${esc(t)}</span>` : ''}${t2 ? `<small>arr. ${esc(t2)}</small>` : ''}</div>`;
 
 function itemCard(kind, it, i, list) {
@@ -542,90 +543,125 @@ const COLS = { legs: 'Journey', stays: 'Stay', activities: 'Activity' };
 function viewList(kind) {
   const list = trip.data[kind];
   const sorted = kind === 'legs' ? list : [...list].sort((a, b) => (a.checkIn || a.date || '').localeCompare(b.checkIn || b.date || ''));
-  return `${sorted.length ? `<div class="card">${sorted.map((it) => itemCard(kind, it, list.indexOf(it), list)).join('')}</div>`
+  return `${sorted.length ? `<div class="t-card">${sorted.map((it) => itemCard(kind, it, list.indexOf(it), list)).join('')}</div>`
       : `<p class="empty">Nothing here yet. <button class="btn-sm" data-add="${kind}">Add ${SINGULAR[kind]}</button></p>`}`;
 }
 
 function eachDay(a, b, fn) { for (let t = new Date(a + 'T12:00'); t.toISOString().slice(0, 10) <= b; t.setDate(t.getDate() + 1)) fn(t.toISOString().slice(0, 10)); }
 
-function viewOverview() {
-  const d = trip.data;
+function tripDays(d) {
   const dates = new Set();
   d.legs.forEach((l) => l.date && dates.add(l.date));
   d.activities.forEach((a) => a.date && dates.add(a.date));
   d.stays.forEach((s) => s.checkIn && eachDay(s.checkIn, s.checkOut || s.checkIn, (x) => dates.add(x)));
   if (d.start && d.end) eachDay(d.start, d.end, (x) => dates.add(x));
-  const days = [...dates].sort();
+  return [...dates].sort();
+}
 
-  const todo = [];
-  const book = (u) => link(u, 'Book') || '';
+// everything not booked yet: [what, when/where, booking url]
+function toBook(d) {
+  const out = [];
+  const when = (l) => [legTitle(l), l.date ? esc(fmtShort(l.date)) : 'no date'].join(' · ');
   d.legs.forEach((l) => {
-    const when = l.date ? ', ' + fmtShort(l.date) : '';
     if (l.booked) return;
-    if (l.mode === 'train' && l.reservation === 'required') todo.push([`Seat: ${legTitle(l)}${esc(when)}`, book(l.url)]);
-    else if (l.mode === 'train' && l.reservation === 'notcovered') todo.push([`Ticket: ${legTitle(l)}${esc(when)}`, book(l.url)]);
-    else if (!['train', 'walk', 'car'].includes(l.mode)) todo.push([`${esc(l.mode[0].toUpperCase() + l.mode.slice(1))}: ${legTitle(l)}${esc(when)}`, book(l.url)]);
+    if (l.mode === 'train' && l.reservation === 'required') out.push([`${esc(l.operator || 'Train')} seat`, when(l), l.url]);
+    else if (l.mode === 'train' && l.reservation === 'notcovered') out.push([`${esc(l.operator || 'Train')} ticket`, when(l), l.url]);
+    else if (!['train', 'walk', 'car'].includes(l.mode)) out.push([esc(l.mode[0].toUpperCase() + l.mode.slice(1)), when(l), l.url]);
   });
-  d.stays.forEach((s) => !s.booked && todo.push([`Hotel: ${esc(s.name || s.city || 'stay')}`, book(s.url)]));
-  d.activities.forEach((a) => !a.booked && a.url && todo.push([esc(a.title), book(a.url)]));
+  d.stays.forEach((s) => !s.booked && out.push([`Hotel in ${esc(s.city || s.name || '?')}`, s.checkIn ? `${esc(fmtShort(s.checkIn))}${s.checkOut ? ' – ' + esc(fmtShort(s.checkOut)) : ''}` : 'no date', s.url]));
+  d.activities.forEach((a) => !a.booked && a.url && out.push([esc(a.title), a.date ? esc(fmtShort(a.date)) : 'no date', a.url]));
+  return out;
+}
 
+function nextJourney(d) {
   const now = new Date().toISOString().slice(0, 16);
-  const next = d.legs.filter((l) => l.date && `${l.date}T${l.time || '23:59'}` >= now)
+  return d.legs.filter((l) => l.date && `${l.date}T${l.time || '23:59'}` >= now)
     .sort((a, b) => `${a.date}${a.time || ''}`.localeCompare(`${b.date}${b.time || ''}`))[0];
-  const passDays = new Set(d.legs.filter((l) => l.mode === 'train' && l.date && l.reservation !== 'notcovered').map((l) => l.date)).size;
-  const passMax = (String(d.pass || '').match(/(\d+)\s*(travel\s*)?days?/i) || [])[1];
-  const tot = totals(d);
+}
 
+function journeyCard(l) {
+  const d = trip.data, P = d.places || {};
+  const stn = (n) => esc((P[placeKey(n)] || {}).station || '');
+  let dur = '';
+  if (l.time && l.arriveTime) {
+    const m = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+    let x = m(l.arriveTime) - m(l.time); if (x < 0) x += 1440;
+    dur = `${Math.floor(x / 60)}h ${String(x % 60).padStart(2, '0')}m`;
+  }
+  const v = (val, cls) => `<div class="t-field__v${val ? (cls ? ' t-field__v--' + cls : '') : ' t-field__v--muted'}">${val || 'Not yet'}</div>`;
+  const needRes = l.mode === 'train' && l.reservation === 'required' && !l.booked;
+  const res = l.mode === 'train' ? (l.resFee ? esc(l.resFee.replace(/\s*\(.*\)$/, '')) : l.reservation ? esc(RES[l.reservation].replace('Reservation ', '')) : '') : '';
+  return `<article class="t-card t-journey" aria-label="Next journey">
+    <div class="t-journey__top"><span class="t-lbl">Next · ${esc(fmtShort(l.date))}</span>${l.booked ? chip('Booked', 'ok') : needRes ? chip('Reserve seat', 'alert-solid') : ''}</div>
+    <div class="t-journey__ends">
+      <div class="t-journey__end--from"><div class="t-lbl">Depart</div><div class="t-journey__time">${esc(l.time || '--')}</div><div class="t-journey__city">${esc(l.from)}</div><div class="t-journey__stn">${stn(l.from)}</div></div>
+      <div class="t-journey__dur">${dur}</div>
+      <div class="t-journey__end--to"><div class="t-lbl">Arrive</div><div class="t-journey__time">${esc(l.arriveTime || '--')}</div><div class="t-journey__city">${esc(l.to)}</div><div class="t-journey__stn">${stn(l.to)}</div></div>
+    </div>
+    <div class="t-track" aria-hidden="true"><span class="t-track__dot" style="left:0"></span><span class="t-track__end" style="right:-4px"></span></div>
+    <div class="t-fields">
+      <div><div class="t-lbl">Operator</div>${v(esc(l.operator || ''))}</div>
+      <div><div class="t-lbl">${l.mode === 'plane' ? 'Flight' : 'Train'}</div>${v(esc(l.number || ''))}</div>
+      ${l.mode === 'train' ? `<div><div class="t-lbl">Seat reservation</div>${v(res, needRes ? 'alert' : '')}</div>` : ''}
+      <div><div class="t-lbl">Price</div>${v(money(l, d.currency))}</div>
+    </div></article>`;
+}
+
+function toBookCard(items, limit) {
+  const shown = limit ? items.slice(0, limit) : items;
+  return `<section class="t-card t-todo"><div class="t-todo__head"><span class="t-lbl">Still to book</span><span class="t-todo__n">${items.length}</span></div>
+    ${items.length ? shown.map(([what, when, url]) => `<div class="t-todo__item"><div><div class="t-todo__what">${what}</div><div class="t-todo__when">${when}</div></div>${safeUrl(url) ? `<a class="t-link" href="${esc(url)}" target="_blank" rel="noopener">Book</a>` : ''}</div>`).join('')
+      : '<div class="t-todo__item"><div class="t-todo__when">Everything is booked.</div></div>'}
+    ${limit && items.length > limit ? `<button class="btn-quiet btn-sm todo-more" data-alltodo>Show all ${items.length}</button>` : ''}</section>`;
+}
+
+const tRow = (ic, t1, t2, what, sub, it) => `<div class="t-row"><div class="t-row__time">${t1 ? esc(t1) : ''}${t2 ? `<small>arr. ${esc(t2)}</small>` : ''}</div>
+  <span class="t-row__ico${ic === 'daytrip' || ic === 'pin' ? ' t-row__ico--nature' : ''}">${icon(ic, ic)}</span>
+  <div><div class="t-row__title">${what}</div>${sub ? `<div class="t-row__meta">${sub}</div>` : ''}</div>${it ? statusChip(it) : '<span></span>'}</div>`;
+
+function viewOverview() {
+  const d = trip.data;
+  const days = tripDays(d);
   const undated = [
     ...d.legs.filter((l) => !l.date).map((l) => [l.mode, legTitle(l), esc(l.operator || ''), l]),
     ...d.stays.filter((x) => !x.checkIn).map((x) => ['hotel', esc(x.name || 'Stay'), esc(x.city || ''), x]),
     ...d.activities.filter((a) => !a.date).map((a) => [a.kind === 'day trip' ? 'daytrip' : 'pin', esc(a.title), esc(a.city || ''), a]),
   ];
-  const row = (ic, t1, t2, what, sub, it) => `<div class="board-row">${timeCell(t1, t2)}<span class="ic">${icon(ic, ic)}</span>
-    <div><div class="what">${what}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${it ? statusChip(it) : '<span></span>'}</div>`;
+  const today = new Date().toISOString().slice(0, 10);
 
   const dayHtml = days.map((day, n) => {
     const byTime = (a, b) => (a.time || '').localeCompare(b.time || '');
     const legs = d.legs.filter((l) => l.date === day).sort(byTime);
     const acts = d.activities.filter((a) => a.date === day).sort(byTime);
-    const ins = d.stays.filter((s) => s.checkIn === day), outs = d.stays.filter((s) => s.checkOut === day);
+    const outs = d.stays.filter((s) => s.checkOut === day);
     const night = d.stays.find((s) => s.checkIn && s.checkIn <= day && (!s.checkOut || s.checkOut > day));
     const rows = [
-      ...legs.map((l) => row(l.mode, l.time, l.arriveTime, legTitle(l), [l.operator, l.number].filter(Boolean).map(esc).join(' ') + (l.resFee ? ` · ${esc(l.resFee)}` : '') + (money(l, d.currency) && !l.resFee ? ` · ${money(l, d.currency)}` : ''), l)),
-      ...acts.map((a) => row(a.kind === 'day trip' ? 'daytrip' : 'pin', a.time, '', `${a.kind === 'day trip' ? 'Day trip: ' : ''}${esc(a.title)}`, [esc(a.city), money(a, d.currency)].filter(Boolean).join(' · '), a)),
+      ...legs.map((l) => tRow(l.mode, l.time, l.arriveTime, legTitle(l), [[l.operator, l.number].filter(Boolean).map(esc).join(' '), l.resFee ? esc(l.resFee) : money(l, d.currency)].filter(Boolean).join(' · '), l)),
+      ...acts.map((a) => tRow(a.kind === 'day trip' ? 'daytrip' : 'pin', a.time, '', `${a.kind === 'day trip' ? 'Day trip: ' : ''}${esc(a.title)}`, [esc(a.city), money(a, d.currency)].filter(Boolean).join(' · '), a)),
     ];
     const dt = new Date(day + 'T12:00');
     // every day has a hotel slot: tonight's stay, or an empty slot to fill
     const si = night ? d.stays.indexOf(night) : -1;
     const nights = night && night.checkOut ? Math.round((new Date(night.checkOut) - new Date(night.checkIn)) / 864e5) : 0;
     const nightNo = night ? Math.round((new Date(day) - new Date(night.checkIn)) / 864e5) + 1 : 0;
+    const outNote = outs.length ? ` · check out ${esc(outs[0].name)} today` : '';
     const stay = night
-      ? `<div class="stay-slot"><span class="ic">${icon('hotel', 'Hotel')}</span><div><div class="label">Tonight</div>
-          <div class="what">${esc(night.name || 'Stay')}${night.city ? `<span class="sub">, ${esc(night.city)}</span>` : ''}</div>
-          <div class="sub">${nights > 1 ? `Night ${nightNo} of ${nights}` : '1 night'}${night.checkIn === day ? ' · check in today' : ''}${outs.length ? ` · check out ${esc(outs[0].name)} today` : ''}</div></div>
+      ? `<div class="t-stay"><span class="t-stay__ico">${icon('hotel', 'Hotel')}</span><div><div class="t-lbl">Tonight</div>
+          <div class="t-stay__name">${esc(night.name || 'Stay')}${night.city ? `<span>, ${esc(night.city)}</span>` : ''}</div>
+          <div class="t-stay__meta">${nights > 1 ? `Night ${nightNo} of ${nights}` : '1 night'}${night.checkIn === day ? ' · check in today' : ''}${outNote}</div></div>
           ${statusChip(night)}<button class="btn-icon" data-edit="stays|${si}" aria-label="Edit hotel">${icon('edit')}</button></div>`
-      : `<div class="stay-slot empty"><span class="ic">${icon('hotel')}</span><div><div class="label">Tonight</div><div class="sub">No hotel yet${outs.length ? ` · check out ${esc(outs[0].name)} today` : ''}</div></div>
-          <button class="btn-sm" data-add="stays" data-day="${day}">${icon('plus')}Add hotel</button></div>`;
-    return `<section class="card day"><header class="day-head">
-      <div class="date-block"><span class="dnum">${dt.getDate()}</span><span class="dtxt"><b>${dt.toLocaleDateString('en-GB', { weekday: 'long' })}</b><span>${dt.toLocaleDateString('en-GB', { month: 'long' })} · Day ${n + 1}</span></span></div>
-      </header>
+      : `<div class="t-stay t-stay--empty"><span class="t-stay__ico">${icon('hotel')}</span><div><div class="t-lbl">Tonight</div><div class="t-stay__meta">No hotel yet${outNote}</div></div>
+          <button data-add="stays" data-day="${day}">${icon('plus')}Add hotel</button></div>`;
+    return `<section class="t-card t-day"${day === today ? ' id="today"' : ''}><header class="t-day__head"><div class="t-day__date"><span class="t-day__num">${dt.getDate()}</span>
+      <span><div class="t-day__wk${day === today ? ' t-day__today' : ''}">${dt.toLocaleDateString('en-GB', { weekday: 'long' })}${day === today ? ' · today' : ''}</div><div class="t-day__sub">${dt.toLocaleDateString('en-GB', { month: 'long' })} · Day ${n + 1}</div></span></div></header>
       ${rows.join('')}${stay}</section>`;
   }).join('');
 
-  return `<div class="overview"><div>
-    ${dayHtml ? `<div class="days">${dayHtml}</div>`
-      : '<p class="empty">Add journeys, stays or activities with dates to see the day-by-day timetable.</p>'}
-    ${undated.length ? `<h2>No day set yet</h2><div class="card">${undated.map(([ic, a, b, it]) => row(ic, '', '', a, b, it)).join('')}</div>` : ''}
-    </div><aside>
-    ${next ? `<section class="panel"><div class="label">Next departure</div><div class="big-num">${esc(next.time || fmtShort(next.date))}</div>
-      <div class="what" style="margin-top:4px;font-weight:600">${legTitle(next)}</div><div class="muted">${esc(fmtDate(next.date))}${next.operator ? ' · ' + esc(next.operator) : ''}</div></section>` : ''}
-    <section><div class="side-head label"><span>Still to book</span><span class="n">${todo.length}</span></div>
-      ${todo.length ? `<ul class="todo">${todo.map(([t, l]) => `<li><span>${t}</span>${l}</li>`).join('')}</ul>` : '<p class="muted" style="margin-top:10px">Everything is booked.</p>'}</section>
-    <section class="stats">
-      <div><div class="label">Budget</div><div class="v">${tot ? esc(tot.replace(/ \(includes estimates\)/, '')) : '–'}</div>${/estimates/.test(tot) ? '<div class="muted">incl. estimates</div>' : ''}</div>
-      <div><div class="label">Travel days</div><div class="v">${passDays}${passMax ? ' / ' + passMax : ''}</div><div class="muted">train days</div></div>
-    </section>
-    </aside></div>`;
+  const next = nextJourney(d);
+  return `<div class="overview"><div class="days">
+    ${dayHtml || '<p class="empty">Add journeys, hotels or activities with dates, or set the trip dates under Details, to see the trip day by day.</p>'}
+    ${undated.length ? `<h2>No day set yet</h2><div class="t-card">${undated.map(([ic, a, b, it]) => tRow(ic, '', '', a, b, it)).join('')}</div>` : ''}
+    </div><aside class="rail">${next ? journeyCard(next) : ''}<div class="todo-wrap">${toBookCard(toBook(d), window.innerWidth < 900 ? 3 : 0)}</div></aside></div>`;
 }
 
 function viewDetails() {
@@ -635,6 +671,7 @@ function viewDetails() {
     <tr><th>Who</th><td>${esc(d.travellers) || '–'}</td></tr>
     <tr><th>Rail pass</th><td>${esc(d.pass) || '–'}</td></tr>
     <tr><th>Currency</th><td>${esc(d.currency) || '–'}</td></tr>
+    <tr><th>Budget so far</th><td>${totals(d) || '–'}</td></tr>
     <tr><th>Notes</th><td style="white-space:pre-line">${esc(d.notes) || '–'}</td></tr></table></div>
     <p class="actions" style="margin-top:var(--s-5)"><button id="edittrip">Edit trip details</button><button id="deltrip" class="btn-danger">Delete trip</button></p>`;
 }
@@ -644,18 +681,30 @@ async function viewTrip(id, tab) {
   const d = trip.data;
   const tabs = [['overview', 'Overview', 'list'], ['map', 'Map', 'map'], ['legs', 'Travel', 'train'], ['stays', 'Stays', 'hotel'], ['activities', 'Activities', 'daytrip'], ['details', 'Details', 'info']];
   document.title = `${trip.name} · Trips`;
-  $app.innerHTML = `<div class="trip-bar"><nav class="tabs" aria-label="${esc(trip.name)}">${tabs.map(([k, l, ic]) => `<a href="#/trip/${id}/${k}" class="${k === tab ? 'on' : ''}"${k === tab ? ' aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
-    <div class="actions"><button data-add="legs" class="btn-primary">${icon('plus')}Add journey</button><button data-more aria-label="More ways to add">${icon('more')}</button></div></div>
-    <div class="hidden-acts" hidden><button data-add="stays"></button><button data-add="activities"></button><button id="quickroute"></button><button id="import"></button></div>
-    <section>${tab === 'overview' ? viewOverview() : tab === 'map' ? `<p id="mapstatus" class="muted"></p><div id="map"></div>
+  const nTodo = toBook(d).length;
+  const navLink = ([k, l, ic]) => `<a href="#/trip/${id}/${k}"${k === tab ? ' aria-current="page"' : ''}>${icon(ic)}<span>${l}</span>${k === 'overview' && nTodo ? `<span class="t-side__badge" aria-label="${nTodo} to book">${nTodo}</span>` : ''}</a>`;
+  $app.innerHTML = `<div class="trip-layout">
+    <aside class="sidebar">
+      <div><div class="t-lbl">Trip</div><button class="trip-name" data-tripmenu>${esc(trip.name)}${icon('chev')}</button></div>
+      <button data-add="legs" class="btn-primary btn-lg">${icon('plus')}Add journey</button>
+      <nav class="t-side" aria-label="Trip sections">${tabs.map(navLink).join('')}</nav>
+      <div class="side-foot"><a href="#/">${icon('back')}All trips</a><a href="#/guide">${icon('book')}Interrail guide</a></div>
+    </aside>
+    <header class="phone-top"><button class="trip-name" data-tripmenu>${esc(trip.name)}${icon('chev')}</button>
+      <button class="btn-primary btn-icon" data-more aria-label="Add">${icon('plus')}</button></header>
+    <div class="trip-main">${tab === 'overview' ? viewOverview() : tab === 'map' ? `<p id="mapstatus" class="muted"></p><div id="map"></div>
       <div class="legend"><span><i style="color:${modeColor('train')}"></i>Train</span><span><i style="color:${modeColor('bus')}"></i>Bus</span><span><i class="dash" style="color:${modeColor('plane')}"></i>Plane</span><span><i class="dash" style="color:${modeColor('ferry')}"></i>Ferry</span><span>Filled pins are stops; bigger pins have a stay.</span></div>`
-      : tab === 'details' ? viewDetails() : viewList(tab)}</section>
-    <div class="add-bar"><button data-add="legs" class="btn-primary">${icon('plus')}Add journey</button><button data-more>More</button></div>`;
+      : tab === 'details' ? viewDetails() : viewList(tab)}</div>
+    <nav class="t-bar bottom-bar" aria-label="Trip sections">${tabs.slice(0, 5).map(navLink).join('')}</nav>
+  </div>
+  <div class="hidden-acts" hidden><button data-add="legs"></button><button data-add="stays"></button><button data-add="activities"></button><button id="quickroute"></button><button id="import"></button><button id="edittrip"></button></div>`;
   if (tab === 'map') drawMap(document.getElementById('map'), document.getElementById('mapstatus'));
 
   $app.onclick = async (e) => {
     const t = e.target.closest('button, a') || e.target;
     if (t.dataset && 'more' in t.dataset) { openMore(); return; }
+    if (t.dataset && 'tripmenu' in t.dataset) { openTripMenu(id); return; }
+    if (t.dataset && 'alltodo' in t.dataset) { t.closest('.todo-wrap').innerHTML = toBookCard(toBook(d)); return; }
     if (t.dataset.add) {
       const kind = t.dataset.add;
       const last = d.legs[d.legs.length - 1] || {};
@@ -698,21 +747,21 @@ async function viewTrip(id, tab) {
   };
 }
 
-function openMore() {
-  $form.innerHTML = `<h2>Add or import</h2>
-    <button type="button" data-go="[data-add=stays]">Add hotel</button>
-    <button type="button" data-go="[data-add=activities]">Add activity</button>
-    <button type="button" data-go="#quickroute">Quick route</button>
-    <button type="button" data-go="#import">Import from Claude</button>
-    <div class="btns"><button type="button" data-act="cancel" class="btn-quiet">Close</button></div>`;
+function sheet(title, buttons) {
+  $form.innerHTML = `<h2>${esc(title)}</h2><div class="sheet">${buttons.map(([label, ic, go, href]) => href
+    ? `<a class="btn sheet-btn" href="${href}">${icon(ic)}${esc(label)}</a>`
+    : `<button type="button" class="sheet-btn" data-go="${go}">${icon(ic)}${esc(label)}</button>`).join('')}</div>
+    <div class="btns"><button type="button" class="btn-quiet">Close</button></div>`;
   $form.onclick = (e) => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button, a'); if (!b) return;
     $dlg.close();
     if (b.dataset.go) document.querySelector(`#app .hidden-acts ${b.dataset.go}`)?.click();
   };
   $form.onsubmit = (e) => e.preventDefault();
   $dlg.showModal();
 }
+const openMore = () => sheet('Add', [['Journey', 'train', '[data-add=legs]'], ['Hotel', 'hotel', '[data-add=stays]'], ['Activity or day trip', 'daytrip', '[data-add=activities]'], ['Quick route', 'map', '#quickroute'], ['Import from Claude', 'plus', '#import']]);
+const openTripMenu = (id) => sheet(trip.name, [['Trip details', 'info', '', `#/trip/${id}/details`], ['Edit trip details', 'edit', '#edittrip'], ['All trips', 'back', '', '#/'], ['Interrail guide', 'book', '', '#/guide']]);
 
 function viewGuide() {
   const rows = Object.entries(RAIL.countries).map(([c, info]) => `<tr><td><b>${esc(c)}</b><br>${link(info.url, info.op)}</td>
@@ -749,6 +798,7 @@ function viewGuide() {
 // ---------- router ----------
 async function render() {
   const [, page, id, tab] = (location.hash || '#/').split('/');
+  document.body.classList.toggle('in-trip', page === 'trip');
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === (page === 'guide' ? 'guide' : '')));
   try {
     if (page === 'trip' && id) await viewTrip(id, tab || 'overview');
