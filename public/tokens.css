@@ -10,20 +10,20 @@
   --text: #eeebe5;
   --text-2: #b6b3ad;
   --text-3: #94918c;
-  --accent: #6aa6f8;
-  --accent-hover: #8bbafa;
-  --on-accent: #0a1422;
-  --accent-soft: #1b2a40;
-  --olive: #d3bb6e;
-  --olive-soft: #2f2a1a;
-  --alert: #ee8664;
-  --alert-soft: #3b2219;
-  --ok: #7cc79a;
-  --ok-soft: #1a2e22;
-  --map-train: #1f5fc4;
-  --map-plane: #b0412a;
-  --map-bus: #6b7a1f;
-  --map-ferry: #1e7f86;
+  --accent: #a4b04e;
+  --accent-hover: #b7c266;
+  --on-accent: #151806;
+  --accent-soft: #2a2e17;
+  --olive: #e3c9a0;
+  --olive-soft: #2f2a20;
+  --alert: #dca047;
+  --alert-soft: #382a14;
+  --ok: #7bb8bc;
+  --ok-soft: #18292b;
+  --map-train: #5d6a1c;
+  --map-plane: #a8492c;
+  --map-bus: #9a6f10;
+  --map-ferry: #2f5f66;
 }
 :root {
   --space-1: 4px;
