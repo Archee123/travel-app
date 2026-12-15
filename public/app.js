@@ -388,7 +388,7 @@ async function drawMap(el, status) {
   if (missing.length) status.innerHTML = `<span class="warn">Couldn't find: ${missing.map(esc).join(', ')}</span>. Click "Wrong spot? Fix" on a pin or use a fuller name.`;
 }
 
-// ---------- import from Claude ----------
+// ---------- AI import (Claude or ChatGPT, free plans) ----------
 const IMPORT_EXAMPLE = {
   legs: [{ mode: 'train', from: 'London', to: 'Paris', date: '2027-05-01', time: '09:01', arriveTime: '12:20', operator: 'Eurostar', number: '9014',
     reservation: 'required', resFee: '€35 pass-holder fare', price: 35, currency: 'EUR', estimate: true, url: 'https://www.eurostar.com', notes: 'Book early, pass-holder seats are limited' }],
@@ -403,17 +403,19 @@ Trip: ${trip.name}${d.start ? `, ${d.start} to ${d.end || '?'}` : ''}${d.pass ? 
 ${route.length ? `Route so far: ${route.join(' -> ')}` : 'Route: (describe it here)'}
 ${d.legs.length ? `Journeys so far:\n${d.legs.map((l) => `- ${l.mode} ${l.from} -> ${l.to} ${l.date || ''} ${l.time || ''}`).join('\n')}` : ''}
 
-Please research each train journey for an Interrail pass holder: typical departure times, operator, train number if known,
+Please research each train journey (use web search if you can) for an Interrail pass holder: typical departure times, operator, train number if known,
 whether a seat reservation is required/recommended/optional/none (or "notcovered" if the pass isn't valid), the reservation fee,
 a normal ticket price as a fallback, and the best link to book. Mark anything that is a guess with "estimate": true.
 Also suggest stays and activities only if I ask for them.
 
-Reply with ONLY JSON in exactly this shape (leave out fields you don't know; dates YYYY-MM-DD, times HH:MM):
+Reply with ONLY one JSON code block, no other text, in exactly this shape (leave out fields you don't know; dates YYYY-MM-DD, times HH:MM):
 ${JSON.stringify(IMPORT_EXAMPLE, null, 2)}`;
 }
 
 function parseImport(text) {
-  const t = text.replace(/```(json)?/gi, '');
+  // tolerate what free chatbots tend to add: code fences, smart quotes, comments, trailing commas
+  const t = text.replace(/```(json)?/gi, '').replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")
+    .replace(/^\s*\/\/.*$/gm, '').replace(/,\s*([}\]])/g, '$1');
   const a = t.indexOf('{'), b = t.lastIndexOf('}'), c = t.indexOf('[');
   let obj;
   if (c !== -1 && (a === -1 || c < a)) obj = { legs: JSON.parse(t.slice(c, t.lastIndexOf(']') + 1)) };
@@ -424,25 +426,29 @@ function parseImport(text) {
 
 function openImport() {
   const d = trip.data;
-  $form.innerHTML = `<h2>Import from Claude</h2>
-    <p class="muted">1. Copy the prompt and paste it into Claude (add your route or questions).<br>
-    2. Paste Claude's answer below and press Import. Journeys, stays and activities are added to this trip.</p>
-    <p class="row"><button type="button" data-act="copy">Copy prompt for Claude</button> <span id="copied" class="ok"></span></p>
-    <label>Claude's answer<textarea name="paste" rows="10" placeholder='{"legs": [ ... ], "stays": [ ... ], "activities": [ ... ]}'></textarea></label>
+  const prompt = claudePrompt(d), q = encodeURIComponent(prompt);
+  $form.innerHTML = `<h2>AI Import</h2>
+    <p class="muted">1. Open Claude or ChatGPT (free plans work). The prompt is filled in for you; add your route or questions and send it.<br>
+    2. Copy the answer, paste it below and press Import. Journeys, stays and activities are added to this trip.</p>
+    <p class="row"><a class="btn" target="_blank" rel="noopener" href="https://claude.ai/new?q=${q}">Open in Claude</a>
+      <a class="btn" target="_blank" rel="noopener" href="https://chatgpt.com/?q=${q}">Open in ChatGPT</a>
+      <button type="button" data-act="copy" class="btn-quiet">Copy prompt</button> <span id="copied" class="ok"></span></p>
+    <p class="muted">If the prompt doesn't appear in the chat, press Copy prompt and paste it in.</p>
+    <label>AI answer<textarea name="paste" rows="10" placeholder='{"legs": [ ... ], "stays": [ ... ], "activities": [ ... ]}'></textarea></label>
     <p id="imperr" class="warn"></p>
     <div class="btns"><button type="button" data-act="cancel" class="btn-quiet">Cancel</button><button type="submit" class="btn-primary">Import</button></div>`;
   $form.onclick = async (e) => {
     const act = e.target.dataset.act;
     if (act === 'cancel') $dlg.close();
     if (act === 'copy') {
-      try { await navigator.clipboard.writeText(claudePrompt(d)); document.getElementById('copied').textContent = 'Copied'; }
-      catch { $form.elements.paste.value = claudePrompt(d); }
+      try { await navigator.clipboard.writeText(prompt); document.getElementById('copied').textContent = 'Copied'; }
+      catch { $form.elements.paste.value = prompt; }
     }
   };
   $form.onsubmit = async (e) => {
     e.preventDefault();
     let got;
-    try { got = parseImport($form.elements.paste.value); } catch { document.getElementById('imperr').textContent = "Couldn't read that. Paste Claude's JSON answer exactly as given."; return; }
+    try { got = parseImport($form.elements.paste.value); } catch { document.getElementById('imperr').textContent = "Couldn't read that. Paste the AI's JSON answer exactly as given."; return; }
     const n = got.legs.length + got.stays.length + got.activities.length;
     if (!n) { document.getElementById('imperr').textContent = 'Nothing to import found.'; return; }
     for (const k of ['legs', 'stays', 'activities']) for (const it of got[k]) {
@@ -760,7 +766,7 @@ function sheet(title, buttons) {
   $form.onsubmit = (e) => e.preventDefault();
   $dlg.showModal();
 }
-const openMore = () => sheet('Add', [['Journey', 'train', '[data-add=legs]'], ['Hotel', 'hotel', '[data-add=stays]'], ['Activity or day trip', 'daytrip', '[data-add=activities]'], ['Quick route', 'map', '#quickroute'], ['Import from Claude', 'plus', '#import']]);
+const openMore = () => sheet('Add', [['Journey', 'train', '[data-add=legs]'], ['Hotel', 'hotel', '[data-add=stays]'], ['Activity or day trip', 'daytrip', '[data-add=activities]'], ['Quick route', 'map', '#quickroute'], ['AI Import', 'plus', '#import']]);
 const openTripMenu = (id) => sheet(trip.name, [['Trip details', 'info', '', `#/trip/${id}/details`], ['Edit trip details', 'edit', '#edittrip'], ['All trips', 'back', '', '#/'], ['Interrail guide', 'book', '', '#/guide']]);
 
 function viewGuide() {
