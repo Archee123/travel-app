@@ -20,10 +20,11 @@
   --alert-soft: #382a14;
   --ok: #7bb8bc;
   --ok-soft: #18292b;
-  --map-train: #a8582a;
-  --map-plane: #2f5f66;
-  --map-bus: #9a6f10;
-  --map-ferry: #1e7f86;
+  --map-train: #d98a55;
+  --map-plane: #a4b04e;
+  --map-bus: #e6c35a;
+  --map-ferry: #7bb8bc;
+  --map-road: #b6b3ad;
 }
 :root {
   --space-1: 4px;
