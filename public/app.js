@@ -270,7 +270,7 @@ function loadLeaflet() {
 
 const placeKey = (name) => String(name || '').trim().toLowerCase();
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const modeColor = (m) => cssVar({ train: '--c-train', plane: '--c-plane', bus: '--c-bus', ferry: '--c-ferry' }[m] || '--c-road');
+const modeColor = (m) => cssVar({ train: '--map-train', plane: '--map-plane', bus: '--map-bus', ferry: '--map-ferry' }[m] || '--map-road');
 
 function placeNames(d) {
   const names = [];
@@ -349,7 +349,10 @@ async function drawMap(el, status) {
   const ll = (n) => placeLL(P[placeKey(n)]);
   const R = d.routes || {};
   const map = L.map(el);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  // free OpenStreetMap tiles, darkened with a CSS filter (see #map .leaflet-tile-pane) to match the site
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   const bounds = [];
 
   // route lines
@@ -358,7 +361,7 @@ async function drawMap(el, status) {
     if (!a || !b) return;
     const dashed = l.mode === 'plane' || l.mode === 'ferry';
     const path = (l.mode === 'train' && R[routeKey(l)]) || [a, b];
-    L.polyline(path, { color: modeColor(l.mode), weight: 4, opacity: 0.8, dashArray: dashed ? '8 8' : null })
+    L.polyline(path, { color: modeColor(l.mode), weight: 4, opacity: 0.95, dashArray: dashed ? '8 8' : null })
       .bindPopup(`<b>${legTitle(l)}</b><br>${esc(fmtDate(l.date))} ${esc(l.time || '')}<br>${esc(l.operator || '')} ${money(l, d.currency)}${l.url ? '<br>' + link(l.url, 'book / info') : ''}`)
       .addTo(map);
   });
@@ -378,7 +381,7 @@ async function drawMap(el, status) {
       ${stays.map((s) => `<br>${icon('hotel')} ${esc(s.name)} · ${esc(fmtDate(s.checkIn))} → ${esc(fmtDate(s.checkOut))} ${link(s.url, 'link')}`).join('')}
       ${acts.map((a) => `<br>${icon(a.kind === 'day trip' ? 'daytrip' : 'pin')} ${esc(a.title)} · ${esc(fmtDate(a.date))} ${link(a.url, 'link')}`).join('')}
       <br><button class="btn-sm" data-fixplace="${esc(name)}">Wrong spot? Fix</button>`;
-    L.circleMarker(p, { radius: stays.length ? 9 : 6, color: cssVar('--c-text'), weight: 2, fillColor: stops.length ? cssVar('--c-text') : '#fff', fillOpacity: 0.9 })
+    L.circleMarker(p, { radius: stays.length ? 9 : 6, color: cssVar('--text'), weight: 2, fillColor: stops.length ? cssVar('--accent') : cssVar('--surface'), fillOpacity: 1 })
       .bindTooltip(label, { permanent: stops.length > 0, direction: 'top', offset: [0, -8] })
       .bindPopup(html).addTo(map);
   });
