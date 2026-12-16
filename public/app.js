@@ -349,9 +349,9 @@ async function drawMap(el, status) {
   const ll = (n) => placeLL(P[placeKey(n)]);
   const R = d.routes || {};
   const map = L.map(el);
-  // free dark basemap (CARTO Dark Matter, OpenStreetMap data) to match the site
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>' }).addTo(map);
+  // free OpenStreetMap tiles, darkened with a CSS filter (see #map .leaflet-tile-pane) to match the site
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   const bounds = [];
 
